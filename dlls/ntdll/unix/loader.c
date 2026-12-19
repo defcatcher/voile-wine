@@ -32,6 +32,7 @@
 #include <signal.h>
 #include <spawn.h>
 #include <string.h>
+#include <strings.h>
 #include <stdlib.h>
 #include <sys/types.h>
 #include <sys/stat.h>
@@ -510,10 +511,50 @@ static void init_paths(void)
 }
 
 
+/* Voile: a real 32-bit process is only for the programs named in <dll_dir>/wine32-programs, one exe name per
+ * line ("#" starts a comment line), compared without regard to case. No file, or no name in it: no program, and
+ * every 32-bit one runs under new Wow64 as if there were no i386-unix directory. */
+static BOOL is_wine32_program( const char *image_path )
+{
+    const char *name, *p;
+    char *list, line[512];
+    BOOL ret = FALSE;
+    size_t len;
+    FILE *file;
+
+    if (!image_path || !dll_dir) return FALSE;
+    name = image_path;
+    for (p = image_path; *p; p++) if (*p == '/' || *p == '\\') name = p + 1;
+
+    if (asprintf( &list, "%s/wine32-programs", dll_dir ) < 0) return FALSE;
+    if ((file = fopen( list, "r" )))
+    {
+        while (!ret && fgets( line, sizeof(line), file ))
+        {
+            /* Never interpret the tail of an overlong comment as another program. */
+            if (!strchr( line, '\n' ) && !feof( file ))
+            {
+                int ch;
+                while ((ch = fgetc( file )) != EOF && ch != '\n') {}
+                continue;
+            }
+            len = strcspn( line, "\r\n" );
+            while (len && (line[len - 1] == ' ' || line[len - 1] == '\t')) len--;
+            line[len] = 0;
+            ret = len && line[0] != '#' && !strcasecmp( line, name );
+        }
+        fclose( file );
+    }
+    free( list );
+    return ret;
+}
+
 /***********************************************************************
  *           get_alternate_wineloader
+ *
+ * image_path is the Windows or unix path of the program to run; only its file name counts.
  */
-char *get_alternate_wineloader( WORD machine )
+char *get_alternate_wineloader( WORD machine, const char *image_path )
 {
     const char *arch;
     BOOL force_wow64 = (arch = getenv( "WINEARCH" )) && !strcmp( arch, "wow64" );
@@ -523,10 +564,13 @@ char *get_alternate_wineloader( WORD machine )
     {
         if (force_wow64) return NULL;
         if (machine != get_alt_machine( current_machine )) return NULL;
+        if (!build_dir && !is_wine32_program( image_path )) return NULL;
     }
     else
     {
-        if (!force_wow64 && machine == current_machine) return NULL;
+        /* a 32-bit program that is not listed goes to the 64-bit loader, whoever starts it */
+        if (!force_wow64 && machine == current_machine && (build_dir || is_wine32_program( image_path )))
+            return NULL;
         machine = get_alt_machine( current_machine );
     }
 
@@ -736,7 +780,7 @@ static NTSTATUS loader_exec( char **argv, WORD machine, const char *image_path )
 
     putenv( noexec );
 
-    if (((argv[1] = get_alternate_wineloader( machine )))) preloader_exec( argv, image_path );
+    if (((argv[1] = get_alternate_wineloader( machine, image_path )))) preloader_exec( argv, image_path );
 
 #if defined(__APPLE__) && !defined(HAVE_WINE_PRELOADER)
     game_bundle_exec( argv, image_path );

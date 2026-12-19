@@ -1929,15 +1929,21 @@ static RTL_USER_PROCESS_PARAMETERS *build_initial_params( void **module )
 
     if (NT_SUCCESS(status))
     {
-        char *loader;
+        char *loader, *path;
+        int len = nt_name.Length / sizeof(WCHAR);
 
         if (main_image_info.ImageCharacteristics & IMAGE_FILE_DLL) status = STATUS_INVALID_IMAGE_FORMAT;
         /* if we have to use a different loader, fall back to start.exe */
-        if ((loader = get_alternate_wineloader( main_image_info.Machine )))
+        if ((path = malloc( len * 3 + 1 )))
+        {
+            path[ntdll_wcstoumbs( nt_name.Buffer, len, path, len * 3, FALSE )] = 0;
+        }
+        if ((loader = get_alternate_wineloader( main_image_info.Machine, path )))
         {
             free( loader );
             status = STATUS_INVALID_IMAGE_FORMAT;
         }
+        free( path );
     }
 
     if (status)  /* try launching it through start.exe */

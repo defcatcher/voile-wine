@@ -174,10 +174,12 @@ static const UINT page_shift = 12;
 static const UINT_PTR page_mask = 0xfff;
 static const UINT_PTR granularity_mask = 0xffff;
 
-/* Obelisk: an x86-64 Linux guest under FEXCore/LKD sees 4 KiB pages, but the hardware page is 16 KiB and its
+/* Obelisk: an x86 Linux guest under FEXCore/LKD sees 4 KiB pages, but the hardware page is 16 KiB and its
  * protection is the union of its 4 KiB pages. WINE_HOST_PAGE_SIZE=16384 makes Wine use its large host page code
- * (written for 16 KiB arm64 kernels) for guard pages, stacks, write watches and file mappings. */
-#if defined(__aarch64__) || (defined(__x86_64__) && defined(__linux__))
+ * (written for 16 KiB arm64 kernels) for guard pages, stacks, write watches and file mappings. The 32-bit part of an
+ * old-style Wow64 build needs it too: without it read-only views of wineserver's shared objects are MAP_PRIVATE,
+ * which under LKD is a snapshot. */
+#if defined(__aarch64__) || ((defined(__x86_64__) || defined(__i386__)) && defined(__linux__))
 #define WINE_VARIABLE_HOST_PAGE
 #endif
 
